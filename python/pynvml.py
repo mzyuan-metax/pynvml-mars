@@ -61,8 +61,17 @@ NVML_ERROR_INVALID_STATE = 29
 NVML_ERROR_UNKNOWN = 999
 
 
+class NVMLLibraryMismatchError(Exception):
+    """Management library version mismatch (nvidia-ml-py contract analog)."""
+
+
 class NVMLError(Exception):
     """Error raised for failed NVML-analog calls (nvidia-ml-py contract)."""
+
+    # value -> exception subclass mapping, populated by
+    # _extract_error_classes() below (nvidia-ml-py contract: NVMLError(value)
+    # instantiates the per-code subclass, e.g. NVMLError_Uninitialized).
+    _valClassMapping = {}
 
     _errcode_to_string = {
         NVML_ERROR_UNINITIALIZED:       "Uninitialized",
@@ -91,14 +100,57 @@ class NVMLError(Exception):
     }
 
     def __new__(typ, value):
+        # nvidia-ml-py contract: NVMLError(value) maps the code to its
+        # dedicated subclass (NVMLError_<CamelName>) when constructed via
+        # the base class, so `except NVMLError_Uninitialized` catches it.
         if typ is NVMLError:
-            typ = NVMLError
+            typ = NVMLError._valClassMapping.get(value, typ)
         obj = Exception.__new__(typ)
         obj.value = value
         return obj
 
     def __str__(self):
         return self._errcode_to_string.get(self.value, f"NVML error {self.value}")
+
+    def __eq__(self, other):
+        return isinstance(other, NVMLError) and self.value == other.value
+
+
+def nvmlExceptionClass(nvmlErrorCode):
+    """Exception class registered for an NVML error code (contract analog)."""
+    if nvmlErrorCode not in NVMLError._valClassMapping:
+        raise ValueError(f"nvmlErrorCode {nvmlErrorCode} is not valid")
+    return NVMLError._valClassMapping[nvmlErrorCode]
+
+
+def _error_class_name(err_name):
+    """NVML_ERROR_ALREADY_INITIALIZED -> NVMLError_AlreadyInitialized."""
+    parts = err_name[len("NVML_ERROR_"):].lower().split("_")
+    return "NVMLError_" + "".join(p.capitalize() for p in parts if p)
+
+
+def _extract_error_classes():
+    """Generate one NVMLError subclass per NVML_ERROR_* constant.
+
+    Contract analog of the upstream per-code exception hierarchy: each
+    NVML_ERROR_* gets an ``NVMLError_<CamelName>`` subclass whose instances
+    always carry their own code, enabling precise `except` filtering.
+    """
+    for err_name, err_val in list(globals().items()):
+        if not err_name.startswith("NVML_ERROR_") or not isinstance(err_val, int):
+            continue
+        class_name = _error_class_name(err_name)
+
+        def _new(typ, *args, _val=err_val):
+            return NVMLError.__new__(typ, _val)
+
+        new_error_class = type(class_name, (NVMLError,), {"__new__": _new})
+        new_error_class.__module__ = __name__
+        globals()[class_name] = new_error_class
+        NVMLError._valClassMapping[err_val] = new_error_class
+
+
+_extract_error_classes()
 
 
 def _raise_backend_error(exc):
@@ -367,6 +419,19 @@ def nvmlDeviceGetBrand(handle):
     # enum equivalent; report UNKNOWN rather than mislabeling.
     _check_handle(handle)
     return NVML_BRAND_UNKNOWN
+
+
+@_wrap
+def nvmlDeviceGetCudaComputeCapability(handle):
+    """Not applicable: the platform has no CUDA compute capability concept.
+
+    Upstream returns an (major, minor) CUDA capability tuple; Mars HTHPCC has
+    no CUDA compute capability to report (present in the contract API surface,
+    reported as NOT_SUPPORTED so callers get a clean error instead of an
+    AttributeError). Callers should fall back to torch.
+    """
+    _check_handle(handle)
+    raise NVMLError(NVML_ERROR_NOT_SUPPORTED)
 
 
 @_wrap
