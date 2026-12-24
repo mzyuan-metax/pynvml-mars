@@ -1,0 +1,10 @@
+# pynvml-mars runtime dependencies
+#
+# Runtime: NONE — the package is pure Python (stdlib + vendored pyhtsml
+# under python/pynvml_mars/_vendor/, shipped with the wheel). The platform
+# management library libhtsml.so is provided by the Mars driver package
+# (/opt/htdriver/lib/), not a pip dependency.
+#
+# Test-only dependency (installed by mars/scripts/install_deps.sh from the
+# offline wheelhouse):
+#   pytest>=8
