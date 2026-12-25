@@ -1,3 +1,4 @@
+from ctypes import Structure, c_uint, c_int, c_char, c_uint32, c_uint64, c_void_p  # noqa: E402
 """pynvml — Mars HTHPCC adaptation (pynvml-mars).
 
 Drop-in replacement for the nvidia-ml-py ``pynvml`` module on Mars HTHPCC
@@ -67,6 +68,21 @@ class NVMLLibraryMismatchError(Exception):
 
 class NVMLError(Exception):
     """Error raised for failed NVML-analog calls (nvidia-ml-py contract)."""
+
+# Mars contract alignment (2026-12-25): subclasses referenced by upstream
+# consumers (e.g. sglang 1.0 memory utils); upstream nvidia-ml-py provides the
+# family; the Mars adaptation previously exposed only the base class.
+class NVMLError_AlreadyInitialized(NVMLError):
+    pass
+
+
+class NVMLError_FunctionNotFound(NVMLError):
+    pass
+
+
+class NVMLError_NotSupported(NVMLError):
+    pass
+
 
     # value -> exception subclass mapping, populated by
     # _extract_error_classes() below (nvidia-ml-py contract: NVMLError(value)
@@ -551,3 +567,21 @@ for _name in _nvml_device_write_fns:
 # Keep module attribute list stable for `from pynvml import *`.
 __all__ = [n for n in list(globals()) if not n.startswith("_") and n not in (
     "annotations",)]
+
+
+# --- Mars contract alignment (2026-12-25): ctypes struct surface referenced
+# --- by upstream consumers (sglang 1.0 scheduler); layouts per upstream nvidia-ml-py.
+
+class c_nvmlSystemConfComputeSettings_v1_t(Structure):
+    _fields_ = [
+        ("version", c_uint),
+        ("environment", c_uint),
+        ("ccFeature", c_uint),
+        ("devToolsMode", c_uint),
+        ("multiGpuMode", c_uint),
+    ]
+
+    def __init__(self):
+        super(c_nvmlSystemConfComputeSettings_v1_t, self).__init__(
+            version=nvmlSystemConfComputeSettings_v1
+        )
