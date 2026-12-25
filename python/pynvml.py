@@ -572,6 +572,9 @@ __all__ = [n for n in list(globals()) if not n.startswith("_") and n not in (
 # --- Mars contract alignment (2026-12-25): ctypes struct surface referenced
 # --- by upstream consumers (sglang 1.0 scheduler); layouts per upstream nvidia-ml-py.
 
+nvmlSystemConfComputeSettings_v1 = 0x1000014
+
+
 class c_nvmlSystemConfComputeSettings_v1_t(Structure):
     _fields_ = [
         ("version", c_uint),
