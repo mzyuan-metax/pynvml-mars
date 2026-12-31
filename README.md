@@ -1,99 +1,158 @@
 # pynvml-mars
 
-## 1. 概述
+[中文版](README_CN.md)
 
-`pynvml`（NVIDIA Management Library 的 Python 绑定，上游 [nvidia-ml-py](https://pypi.org/project/nvidia-ml-py/)，BSD-3-Clause）在 **Mars HTHPCC 平台**的适配实现：以与上游一致的模块级 API（`import pynvml` 即用）对接 Mars 管理库 **libhtsml**（经 SDK `htsml-devel` 包的 pyhtsml 绑定，已随本仓库 vendor），让依赖 NVML 做 GPU 发现/监控/遥测的框架（推理引擎、基准工具、集群管理）在 Mars GPU 上无需改动即可工作。
+## 1. Overview
 
-本仓库为**清洁室适配**（clean-room）：仅对齐上游公开 API 契约，不复制其源码。
+1. **Upstream**: `pynvml` is the Python binding of the NVIDIA Management
+   Library (upstream project nvidia-ml-py, distributed via PyPI, BSD-3-Clause).
+   It exposes GPU discovery, monitoring, and telemetry APIs that frameworks
+   (inference engines, benchmark tools, cluster managers) use for GPU-aware
+   operation.
+2. **This repository**: an adaptation of the pynvml API contract to the Mars
+   HTHPCC platform, backed by the Mars management library **libhtsml** (via
+   the pyhtsml binding from the SDK `htsml-devel` package, vendored in this
+   repo). Frameworks that depend on NVML for GPU discovery/monitoring/
+   telemetry work unchanged on Mars GPUs.
+3. **Clean-room adaptation**: only the public API contract (function
+   signatures, return structures, error-code tables, constant values) is
+   aligned with upstream nvidia-ml-py 13.620.70; no upstream source code is
+   copied.
 
-- 上游：nvidia-ml-py（BSD-3-Clause，API 契约参照，经 PyPI 分发）
-- 底座：Mars 管理库 libhtsml（驱动包提供）+ pyhtsml 2.3.4（vendor 于 `python/pynvml_mars/_vendor/`）
+> Upstream: nvidia-ml-py (BSD-3-Clause, API contract reference, distributed
+> via PyPI — no upstream source repository).
+> Foundation: libhtsml (Mars management library, provided by the driver
+> package) + pyhtsml 2.3.4 (vendored at `python/pynvml_mars/_vendor/`).
 
-### 版本
+### Versions
 
-| 分支 | 版本 | 特性要点 |
+| Branch | Version | Notes |
 |---|---|---|
-| main / 13.620.70 | nvidia-ml-py 13.620.70（API 契约） | 设备发现/监控/只读面清洁室适配；HTSML→NVML 错误映射；`nvml` 别名模块；纯 Python wheel |
+| `main` (default) | nvidia-ml-py 13.620.70 (API contract) | Current version line: device discovery / monitoring / read-only surface adaptation; HTSML→NVML error mapping; `nvml` alias module; pure-Python wheel; carries post-release contract fixes and the latency baseline |
+| `13.620.70` | 13.620.70 | Version branch carrying the 13.620.70 baseline (tag `v13.620.70`) |
 
-## 2. 特性
+> The version line and release identifiers (incl. SDK version) live in
+> [AGENTS.md](AGENTS.md) and the tags; this section records upstream versions
+> only, and no SDK version numbers appear anywhere in this README.
 
-**支持（设备发现 / 监控 / 只读面）**：
+## 2. Features
 
-| 面 | API |
-|---|---|
-| 生命周期 | `nvmlInit` / `nvmlInitWithFlags` / `nvmlShutdown` / `nvmlSystemGetDriverVersion` |
-| 枚举与句柄 | `nvmlDeviceGetCount` / `HandleByIndex` / `HandleByUUID` / `HandleByPciBusId` |
-| 设备信息 | `GetName` / `GetUUID` / `GetIndex` / `GetSerial` / `GetBrand` / `GetPciInfo(_v3)`（含 `busId`/`busIdLegacy`） |
-| 监控 | `GetMemoryInfo`（字节）/ `GetUtilizationRates` / `GetTemperature` / `GetClockInfo`（SM/MEM/VIDEO）/ `GetCurrentClocksThrottleReasons` / `GetComputeRunningProcesses`（pid+name+显存字节）/ `GetPowerUsage`（mW） |
-| 错误契约 | `NVMLError`（上游错误码表 + 逐码异常子类）/ `nvmlErrorString` / `nvmlExceptionClass`；未初始化/非法句柄/不支持面均有明确错误 |
-| 别名模块 | `nvml`（`from pynvml import *` 全量再导出） |
+**Supported** (device discovery / monitoring / read-only surface):
 
-**不支持（平台无对应物，明确报 `NVML_ERROR_NOT_SUPPORTED`/`INVALID_ARGUMENT`）**：
+1. Lifecycle: `nvmlInit` / `nvmlInitWithFlags` / `nvmlShutdown` /
+   `nvmlSystemGetDriverVersion`
+2. Enumeration and handles: `nvmlDeviceGetCount` / `HandleByIndex` /
+   `HandleByUUID` / `HandleByPciBusId`
+3. Device info: `GetName` / `GetUUID` / `GetIndex` / `GetSerial` / `GetBrand`
+   / `GetPciInfo(_v3)` (incl. `busId`/`busIdLegacy`)
+4. Monitoring: `GetMemoryInfo` (bytes) / `GetUtilizationRates` /
+   `GetTemperature` / `GetClockInfo` (SM/MEM/VIDEO) /
+   `GetCurrentClocksThrottleReasons` / `GetComputeRunningProcesses`
+   (pid+name+memory bytes) / `GetPowerUsage` (mW)
+5. Error contract: `NVMLError` (upstream error-code table + per-code exception
+   subclasses) / `nvmlErrorString` / `nvmlExceptionClass`; uninitialized
+   state, invalid handles, and unsupported surfaces all raise explicit errors
+6. Alias module: `nvml` (full re-export via `from pynvml import *`)
 
-- 管理类写接口（风扇/持久化模式/应用时钟设置等）——Mars 管理面经 ht-smi 等工具，不经此 API；
-- `nvmlSystemGetCudaDriverVersion(_v2)`——平台无 CUDA 驱动版本概念（消费方应回退 `nvmlSystemGetDriverVersion` 或 torch）；
-- `nvmlDeviceGetCudaComputeCapability`——契约版本存在此函数，但平台无 CUDA 计算能力概念（消费方回退 torch）；
-- `GetPcieThroughput` / `GetBoardPartNumber` / `GetPciInfoExt` / 风扇转速——libhtsml 无干净对应字段。
+**Unsupported** (no platform counterpart; report
+`NVML_ERROR_NOT_SUPPORTED`/`INVALID_ARGUMENT` explicitly):
 
-**已知语义映射**（真机校准，详见 AGENTS.md §5/§6）：`GetUtilizationRates().memory` 恒 0（平台无显存控制器利用率对应物）；`GetBrand` 恒 `NVML_BRAND_UNKNOWN`；节流原因按语义近似映射（过流/过压折入 HwSlowdown）。
+1. Management write interfaces (fan / persistence mode / application clocks,
+   etc.) — the Mars management plane goes through ht-smi and similar tools,
+   not this API
+2. `nvmlSystemGetCudaDriverVersion(_v2)` — the platform has no CUDA driver
+   version concept (consumers should fall back to `nvmlSystemGetDriverVersion`
+   or torch)
+3. `nvmlDeviceGetCudaComputeCapability` — present in the contract version,
+   but the platform has no CUDA compute capability concept (consumers fall
+   back to torch)
+4. `GetPcieThroughput` / `GetBoardPartNumber` / `GetPciInfoExt` / fan speed —
+   libhtsml has no clean corresponding fields
 
-## 3. 功能
+**Known semantic mappings** (calibrated on real hardware; details in
+[AGENTS.md](AGENTS.md) §5/§6): `GetUtilizationRates().memory` is always 0 (no
+platform counterpart for memory-controller utilization); `GetBrand` is always
+`NVML_BRAND_UNKNOWN`; throttle reasons are mapped by semantic approximation
+(over-current/over-voltage folded into HwSlowdown).
 
-核心能力（GPU 感知框架零改动接入 Mars GPU 的管理面）：
+## 3. Functionality
 
-- **设备发现**：枚举/名称/UUID/序列号/PCI 拓扑（含 sysfs 设备 ID 对拍），供推理引擎与基准工具做设备选择；
-- **监控遥测**：显存（字节口径）/利用率/温度/时钟/节流原因/功耗/逐进程显存，供监控面板与调度器采集；
-- **错误契约**：未初始化/非法参数/不支持面均抛 `NVMLError` 并携带上游错误码，支持逐码子类精确捕获（`except NVMLError_Uninitialized` 等）。
+Core capability: GPU-aware frameworks connect to the Mars GPU management
+plane with zero changes.
 
-**测试覆盖情况**（逐项清单见 [mars/reports/api-coverage.md](mars/reports/api-coverage.md)，测试代码见 [mars/tests/](mars/tests/)）：
+1. **Device discovery**: enumeration / name / UUID / serial / PCI topology
+   (incl. sysfs device-ID cross-check) for device selection in inference
+   engines and benchmark tools
+2. **Monitoring telemetry**: memory (byte-accurate) / utilization /
+   temperature / clocks / throttle reasons / power / per-process memory, for
+   dashboards and schedulers
+3. **Error contract**: uninitialized / invalid-argument / unsupported surfaces
+   all raise `NVMLError` carrying the upstream error code, with per-code
+   subclass precise capture (`except NVMLError_Uninitialized`, etc.)
 
-- 函数 API：**26/38（68.4%）** 对 libhtsml 真实生效；12 个不支持项全部为平台无对应物/有意裁剪（逐条原因见清单）；上游全函数面 433 个，本适配覆盖设备发现/监控/只读面。
-- 错误契约：30 个错误码值、逐码异常子类、HTSML→NVML 映射表 10 项逐条核对——全过。
-- 动态负载：matmul 负载下利用率/核心时钟/功耗/显存/逐进程显存响应一致——全过。
+**Test coverage** (itemized listings in
+[mars/reports/api-coverage.md](mars/reports/api-coverage.md); test code in
+[mars/tests/](mars/tests/)):
 
-## 4. 提示词
+| Category | Result | Report |
+|---|---|---|
+| Function API | 26/38 (68.4%) effective against libhtsml; all 12 unsupported items are platform-absent or intentionally trimmed (reasons itemized); upstream full surface is 433 functions, this adaptation covers the device discovery / monitoring / read-only subset | [api-coverage.md](mars/reports/api-coverage.md) |
+| Error contract | 30 error-code values, per-code exception subclasses, 10 HTSML→NVML mapping entries — all checked and pass | mars/tests/test_error_contract.py, test_error_mapping.py |
+| Dynamic load | utilization / core clock / power / memory / per-process memory respond consistently under a matmul load — pass | mars/tests/test_load_dynamic.py |
+
+## 4. Prompt
+
+Copy the prompt below to an AI agent (full version and constraints in
+[mars/PROMPT.md](mars/PROMPT.md)):
 
 ```text
-在 Mars HTHPCC 真机上部署 pynvml-mars：
-1. 检测 /opt/htdriver/lib/libhtsml.so 在位、ht-smi 查 GPU 空闲；
-2. git clone https://github.com/mzyuan-metax/pynvml-mars.git，
-   MARS_SDK_VERSION=<SDK版本> python3 setup.py bdist_wheel 构建纯 Python wheel；
-3. bash mars/scripts/install_deps.sh <wheelhouse> 离线装依赖，
-   pip uninstall -y nvidia-ml-py 后 pip install dist/pynvml_mars-*.whl；
-4. 运行 Demo：nvmlInit → nvmlDeviceGetCount → 逐卡 GetName/GetMemoryInfo/GetUUID → nvmlShutdown；
-5. 功能测试：bash mars/tests/run_all.sh（主套件）；负载套件加 --load（GPU1+flock 排队）。
+Deploy pynvml-mars on a Mars HTHPCC real machine:
+1. Check /opt/htdriver/lib/libhtsml.so is present and GPUs are idle (ht-smi);
+2. git clone https://github.com/mzyuan-metax/pynvml-mars.git, then
+   MARS_SDK_VERSION=<SDK version> python3 setup.py bdist_wheel to build the
+   pure-Python wheel;
+3. bash mars/scripts/install_deps.sh <wheelhouse> for offline dependencies,
+   pip uninstall -y nvidia-ml-py, then pip install dist/pynvml_mars-*.whl;
+4. Run the demo: nvmlInit -> nvmlDeviceGetCount -> per-GPU
+   GetName/GetMemoryInfo/GetUUID -> nvmlShutdown;
+5. Functional tests: bash mars/tests/run_all.sh (main suite); add --load for
+   the dynamic-load suite (GPU1 + flock queueing).
 ```
 
-完整版与约束见 [mars/PROMPT.md](mars/PROMPT.md)。
+## 5. Build
 
-## 5. 编译
-
-纯 Python，无需编译。构建 wheel：
+Pure Python — no compilation. Build the wheel:
 
 ```bash
-MARS_SDK_VERSION=<SDK版本> python3 setup.py bdist_wheel
+MARS_SDK_VERSION=<SDK version> python3 setup.py bdist_wheel
 ```
 
-前置：Python >= 3.8；运行机需 Mars 驱动（`/opt/htdriver/lib/libhtsml.so`，ht-smi 同机即在位）。环境细节与完整命令见 AGENTS.md §4。
+Prerequisites: Python >= 3.8; the run host needs the Mars driver
+(`/opt/htdriver/lib/libhtsml.so` — present wherever ht-smi works).
+Environment details and full commands: [AGENTS.md](AGENTS.md) §4.
 
-## 6. 验证
+## 6. Verification
 
 ```bash
-bash mars/scripts/install_deps.sh <wheelhouse>   # 离线装构建/测试依赖
-bash mars/tests/run_all.sh                       # 主套件（错误契约/错误映射/API 契约）
-bash mars/tests/run_all.sh --load                # + 动态负载套件（GPU1 + flock 排队）
+bash mars/scripts/install_deps.sh <wheelhouse>   # offline install of build/test deps
+bash mars/tests/run_all.sh                       # main suite (error contract / mapping / API contract)
+bash mars/tests/run_all.sh --load                # + dynamic-load suite (GPU1 + flock queueing)
 ```
 
-测试条件：Mars 驱动在位 + 至少 1 张 Mars GPU 可见；主套件只走 CPU/libhtsml 管理路径（不占 GPU 计算），libhtsml 缺失时设备类测试自动 skip；负载套件需 torch 并按共享机纪律排队限卡。逐项实测数据与方法见 AGENTS.md §6。
+Conditions: Mars driver present + at least 1 Mars GPU visible; the main suite
+only exercises CPU/libhtsml management paths (no GPU compute occupancy) and
+auto-skips device tests when libhtsml is missing; the load suite needs torch
+and follows shared-machine queueing discipline. Per-item measured data and
+methods: [AGENTS.md](AGENTS.md) §6.
 
-## 7. 运行（Demo）
+## 7. Run (Demo)
 
 ```bash
-# 安装（与已装 nvidia-ml-py 冲突时先卸载后者）
+# Install (uninstall a conflicting nvidia-ml-py first)
 pip uninstall -y nvidia-ml-py
 pip install pynvml_mars-*.whl
 
-# 使用
+# Use
 import pynvml
 pynvml.nvmlInit()
 print(pynvml.nvmlDeviceGetCount())
@@ -102,27 +161,42 @@ print(pynvml.nvmlDeviceGetName(h), pynvml.nvmlDeviceGetMemoryInfo(h).total)
 pynvml.nvmlShutdown()
 ```
 
-更多用法（句柄往返/逐进程显存/负载监控）见 `mars/PROMPT.md` 与仓库根探针脚本（`probe_pynvml_mars.py` / `probe_active_load.py`）。
+More usage (handle round-trips / per-process memory / load monitoring):
+`mars/PROMPT.md` and the root probe scripts (`probe_pynvml_mars.py` /
+`probe_active_load.py`); contract-call latency baseline:
+[mars/PERF.md](mars/PERF.md).
 
 ## 8. Requirements
 
-- **硬件**：Mars GPU（管理库 libhtsml 由驱动包提供）；
-- **软件门槛**：HTHPCC SDK ≥ 3.10.2.6（pyhtsml 2.3.4 配套校准；SDK 升级需同步 vendor 并复跑验证门禁）；Mars 驱动在位（`/opt/htdriver/lib/libhtsml.so`）；
-- **Python**：>= 3.8。
+1. **Hardware**: Mars GPU (the management library libhtsml is provided by the
+   driver package)
+2. **Software floor**: HTHPCC SDK ≥ 3.10.2.6 (pyhtsml 2.3.4 calibrated
+   against it; SDK upgrades require syncing the vendored binding and
+   re-running the verification gate); Mars driver present
+   (`/opt/htdriver/lib/libhtsml.so`)
+3. **Python**: >= 3.8
 
-| 依赖 | 版本 | 说明 |
+| Dependency | Version | Notes |
 |---|---|---|
-| pyhtsml | 2.3.4 | vendor 于 `python/pynvml_mars/_vendor/`（SDK htsml-devel 包内绑定，随 wheel 分发） |
-| libhtsml | 2.x（驱动包） | 非 pip 依赖，Mars 驱动提供 |
-| pytest | >= 8 | 仅测试依赖（离线 wheelhouse 安装） |
+| pyhtsml | 2.3.4 | vendored at `python/pynvml_mars/_vendor/` (SDK `htsml-devel` binding, shipped with the wheel) |
+| libhtsml | 2.x (driver package) | not a pip dependency; provided by the Mars driver |
+| pytest | >= 8 | test-only dependency (offline wheelhouse install) |
 
-运行时依赖：无（纯 Python 标准库）。依赖文件 [mars/requirements.txt](mars/requirements.txt)，安装脚本 [mars/scripts/install_deps.sh](mars/scripts/install_deps.sh)（离线感知）。
+Runtime dependencies: none (pure Python stdlib). Dependency file:
+[mars/requirements.txt](mars/requirements.txt); installer:
+[mars/scripts/install_deps.sh](mars/scripts/install_deps.sh) (offline-aware).
 
-## 9. Release 情况
+## 9. Releases
 
-各版本以 tag 发布，预编译 wheel（py3-none-any，含 vendor pyhtsml）见附件；见 [Releases](../../releases) 页。
-许可：本适配层代码见仓库 LICENSE；上游 nvidia-ml-py 为 BSD-3-Clause；vendor 的 pyhtsml 为 Mars 管理库官方 Python 绑定（SDK htsml-devel 包内分发）。
+1. Each version is released as a tag with a prebuilt wheel attachment
+   (py3-none-any, includes the vendored pyhtsml); see the
+   [Releases](https://github.com/mzyuan-metax/pynvml-mars/releases) page
+2. License: this adaptation layer per the repo LICENSE; upstream nvidia-ml-py
+   is BSD-3-Clause; the vendored pyhtsml is the official Python binding of the
+   Mars management library (distributed in the SDK `htsml-devel` package)
 
-## 免责声明
+## Disclaimer / 免责声明
 
 本仓库代码基于上游开源项目适配修改，仅供研究测试使用。运行产生的任何系统异常、GPU 硬件损坏、数据丢失等风险，均由使用者自行承担，仓库维护者不承担相关责任。使用即表示同意本声明。联系邮箱：labelnet@foxmail.com。
+
+The code in this repository is adapted from upstream open-source projects for research and testing only. Users shall bear all risks including system exceptions, GPU hardware damage, data loss, etc. The maintainers are not liable for any damages. By using this code, you agree to this disclaimer. Contact: labelnet@foxmail.com.
